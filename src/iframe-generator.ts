@@ -350,6 +350,8 @@ export function generateWidgetHTML(url: URL): string {
     const typingIndicator = document.getElementById('typing-indicator');
     
     // Markdown rendering and HTML sanitising live in chat-markdown.ts and are inlined here.
+    // The bundler wraps inlined functions in __name(), which does not exist in the browser.
+    var __name = (target) => target;
     ${sanitizeHtml.toString()}
     const __renderMarkdown = ${markdownToHtml.toString()};
     function markdownToHtml(text) {
