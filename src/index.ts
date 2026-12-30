@@ -847,13 +847,28 @@ export default {
 		const url = new URL(request.url);
 
 		// Function to validate origin against allowlist
-		function isOriginAllowed(origin: string, allowedOrigins: string[] = []) {
+		// Only this worker's own iframe and the owner's sites may call the API. Extra origins can be
+		// added with the ALLOWED_ORIGINS variable (comma-separated, e.g. "https://example.com").
+		const configuredOrigins = String((env as any).ALLOWED_ORIGINS || '')
+			.split(',')
+			.map((o: string) => o.trim().replace(/\/+$/, ''))
+			.filter(Boolean);
+		const defaultAllowedOrigins = [url.origin, 'https://glassgallery.my.id', ...configuredOrigins];
+		function isOriginAllowed(origin: string, allowedOrigins: string[] = defaultAllowedOrigins) {
 			if (!origin) return false;
-			return true;
+			let parsed: URL;
+			try {
+				parsed = new URL(origin);
+			} catch {
+				return false;
+			}
+			if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost' && parsed.hostname !== '127.0.0.1') return false;
+			if (allowedOrigins.includes(parsed.origin)) return true;
+			return parsed.protocol === 'https:' && parsed.hostname.endsWith('.glassgallery.my.id');
 		}
 
 		// Function to validate request origin for API routes
-		function validateApiRequestOrigin(request: Request, allowedOrigins: string[] = []) {
+		function validateApiRequestOrigin(request: Request, allowedOrigins: string[] = defaultAllowedOrigins) {
 			const origin = request.headers.get('Origin');
 			const referer = request.headers.get('Referer');
 
@@ -877,11 +892,24 @@ export default {
 		}
 
 		const requestOrigin = validateApiRequestOrigin(request);
-		const corsHeaders = {
+		const isApiRoute = url.pathname.startsWith('/api/');
+		const corsHeaders: Record<string, string> = {
 			'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
 			'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-API-Key',
-			'Access-Control-Allow-Origin': requestOrigin || '*',
+			'Access-Control-Allow-Origin': isApiRoute ? requestOrigin || 'null' : '*',
+			Vary: 'Origin',
 		};
+
+		// Browsers always send Origin on cross-site requests, so a foreign Origin means another site is
+		// trying to use this assistant. Requests without Origin (same-origin GETs, server tools) fall
+		// through to the per-IP rate limits below.
+		const sentOrigin = request.headers.get('Origin');
+		if (isApiRoute && sentOrigin && sentOrigin !== 'null' && !isOriginAllowed(sentOrigin)) {
+			return new Response(JSON.stringify({ error: 'Forbidden', message: 'Origin not allowed.' }), {
+				status: 403,
+				headers: { 'Content-Type': 'application/json', ...corsHeaders },
+			});
+		}
 
 		if (request.method === 'OPTIONS') {
 			return new Response(null, {
@@ -1079,7 +1107,14 @@ export default {
 			if (url.pathname === '/widget-iframe') {
 				const widgetHTML = generateWidgetHTML(url);
 				return new Response(widgetHTML, {
-					headers: { 'Content-Type': 'text/html', ...corsHeaders },
+					headers: {
+						'Content-Type': 'text/html; charset=utf-8',
+						'Content-Security-Policy':
+							"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data: https:; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'",
+						'X-Content-Type-Options': 'nosniff',
+						'Referrer-Policy': 'strict-origin-when-cross-origin',
+						...corsHeaders,
+					},
 				});
 			}
 
