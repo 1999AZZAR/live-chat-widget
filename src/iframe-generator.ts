@@ -1,3 +1,4 @@
+import { markdownToHtml, sanitizeHtml } from './chat-markdown';
 export function generateWidgetHTML(url: URL): string {
 	// Get URL parameters
 	const params = url.searchParams;
@@ -6,7 +7,7 @@ export function generateWidgetHTML(url: URL): string {
 	// Step 1: Determine the base theme (dark/light) as a fallback
 	const baseTheme = params.get('theme') === 'dark' ? 'dark' : 'light';
 	const uiLang = params.get('lang') === 'id' ? 'id' : 'en';
-	const headerText = uiLang === 'id' ? 'Tanya Mema' : 'Ask Mema';
+	const headerText = uiLang === 'id' ? 'Tanya Mema (asisten AI)' : 'Ask Mema (AI assistant)';
 	const inputHint = uiLang === 'id' ? 'Tulis pesan...' : 'Type your message...';
 	const docTitle = uiLang === 'id' ? 'Chat dengan Mema' : 'Chat with Mema';
 
@@ -348,189 +349,11 @@ export function generateWidgetHTML(url: URL): string {
     const clearButton = document.getElementById('clear-button');
     const typingIndicator = document.getElementById('typing-indicator');
     
-    // Simple HTML sanitizer to prevent XSS attacks
-    function sanitizeHtml(html) {
-      if (!html || typeof html !== 'string') {
-        return '';
-      }
-
-      // Create a temporary div to parse HTML
-      const tempDiv = document.createElement('div');
-      tempDiv.innerHTML = html;
-
-      // Simple regex-based sanitization to avoid DOM manipulation issues
-      let sanitized = tempDiv.textContent || tempDiv.innerText || '';
-      
-      // Allow basic formatting by converting back to HTML using string replacement
-      // Use RegExp constructor to avoid template literal issues with HTML entities
-      sanitized = sanitized
-        .replace(new RegExp('&lt;strong&gt;', 'g'), '<strong>')
-        .replace(new RegExp('&lt;\\\\/strong&gt;', 'g'), '</strong>')
-        .replace(new RegExp('&lt;em&gt;', 'g'), '<em>')
-        .replace(new RegExp('&lt;\\\\/em&gt;', 'g'), '</em>')
-        .replace(new RegExp('&lt;code&gt;', 'g'), '<code>')
-        .replace(new RegExp('&lt;\\\\/code&gt;', 'g'), '</code>')
-        .replace(new RegExp('&lt;br&gt;', 'g'), '<br>')
-        .replace(new RegExp('&lt;br\\\\/&gt;', 'g'), '<br>')
-        .replace(new RegExp('&lt;br \\\\/&gt;', 'g'), '<br>');
-
-      // Handle links more carefully - use simpler regex to avoid template literal issues
-      const linkRegex = new RegExp('&lt;a href="([^"]*)".*?&gt;(.*?)&lt;\\\\/a&gt;', 'g');
-      sanitized = sanitized.replace(linkRegex, function(match, href, text) {
-        // Only allow https and http links
-        if (href && (href.startsWith('http://') || href.startsWith('https://'))) {
-          return '<a href="' + href + '" target="_blank" rel="noopener noreferrer">' + text + '</a>';
-        }
-        return text; // Just return the text if href is not safe
-      });
-
-      return sanitized;
-    }
-
-    // Simple function to convert markdown to HTML
+    // Markdown rendering and HTML sanitising live in chat-markdown.ts and are inlined here.
+    ${sanitizeHtml.toString()}
+    const __renderMarkdown = ${markdownToHtml.toString()};
     function markdownToHtml(text) {
-      if (!text) return '';
-
-      // Decode HTML entities first (e.g. &#x27; &#39; &apos; from the model) so
-      // the escape pass below doesn't double-encode them into visible &#x27;.
-      text = String(text || '')
-        .replace(/&#x([0-9A-Fa-f]+);/g, (m, h) => String.fromCodePoint(parseInt(h, 16)))
-        .replace(/&#(\d+);/g, (m, d) => String.fromCodePoint(parseInt(d, 10)))
-        .replace(/&apos;/g, "'")
-        .replace(/&quot;/g, '"')
-        .replace(/&amp;/g, '&')
-        .replace(/&lt;/g, '<')
-        .replace(/&gt;/g, '>');
-
-      // First, escape HTML characters to prevent XSS before processing markdown
-      text = text
-        .replace(new RegExp('&', 'g'), '&amp;')
-        .replace(new RegExp('<', 'g'), '&lt;')
-        .replace(new RegExp('>', 'g'), '&gt;')
-        .replace(new RegExp('"', 'g'), '&quot;')
-        .replace(new RegExp("'", 'g'), '&#x27;')
-
-      // Create regex patterns using RegExp constructor to avoid template literal issues
-      const newlinePattern = new RegExp('\\\\n{3,}', 'g');
-      const spaceNewlinePattern = new RegExp('(\\\\s*\\\\n\\\\s*){3,}', 'g');
-      const linkPattern = new RegExp('\\\\\\\\([^\\\\\\\\\\\\]]+)\\\\\\\\]\\\\\\\\(([^\\\\\\\\\\\\)]+)\\\\\\\\)', 'g');
-      const urlPattern = new RegExp('(?:^|\\\\s)(https?:\\\\/\\\\/[^\\\\s<]+)', 'g');
-      const numberedListPattern = new RegExp('^(\\\\d+)\\\\.(\\\\s.+)$', 'gm');
-      const unorderedListPattern = new RegExp('^[\\\\\\\\*\\\\\\\\-](\\\\s.+)$', 'gm');
-      // Use separate patterns to avoid backreference issues in template literals
-      const boldPattern1 = new RegExp('\\\\\\\\*\\\\\\\\*(.*?)\\\\\\\\*\\\\\\\\*', 'g');
-      const boldPattern2 = new RegExp('__(.*?)__', 'g');
-      const italicPattern1 = new RegExp('\\\\\\\\*(.*?)\\\\\\\\*', 'g');
-      const italicPattern2 = new RegExp('_(.*?)_', 'g');
-      // Use RegExp constructor for code blocks to avoid backtick conflicts with template literal
-      const backtick = String.fromCharCode(96);
-      const codePattern = new RegExp(backtick + '([^' + backtick + ']+)' + backtick, 'g');
-      const newlineReplacePattern = new RegExp('\\\\n', 'g');
-      const brPattern = new RegExp('(<br>\\\\s*){3,}', 'g');
-      const spacePattern = new RegExp('\\\\s+', 'g');
-
-      // First, fix formatting issues - replace excessive blank lines
-      text = text.replace(newlinePattern, '\\\\n\\\\n');
-
-      // Handle cases where there might be multiple line breaks with spaces between them
-      text = text.replace(spaceNewlinePattern, '\\\\n\\\\n');
-      
-      // Special check for links before anything else
-      // Links with markdown format [text](url)
-      text = text.replace(linkPattern, function(match, p1, p2) {
-        // Remove any spaces that might be in the URL
-        let url = p2.replace(spacePattern, '');
-        if (!url.startsWith('http://') && !url.startsWith('https://')) {
-          // If it's a Wikipedia link or other common domain, assume https
-          if (url.includes('wikipedia.org') || url.includes('github.com')) {
-            url = 'https://' + url;
-          } else {
-            url = 'https://' + url;
-          }
-        }
-        return '<a href="' + url + '" target="_blank" rel="noopener noreferrer">' + p1 + '</a>';
-      });
-      
-      // Plain URLs that are not part of markdown links - fix spaces within URLs
-      text = text.replace(urlPattern, function(match, url) {
-        // Remove any spaces from the URL
-        const cleanUrl = url.replace(spacePattern, '');
-        return ' <a href="' + cleanUrl + '" target="_blank" rel="noopener noreferrer">' + cleanUrl + '</a>';
-      });
-      
-      // Replace numbered lists (e.g., 1. Item -> <ol><li>Item</li></ol>)
-      let listMatch = text.match(numberedListPattern);
-      
-      if (listMatch) {
-        // Create a temporary version without the list to process later
-        let tempText = text;
-        
-        // Extract all list items
-        let listItems = [];
-        let match;
-        
-        while ((match = numberedListPattern.exec(text)) !== null) {
-          listItems.push('<li>' + match[2].trim() + '</li>');
-          // Remove this item from the temp text
-          tempText = tempText.replace(match[0], '');
-        }
-        
-        // Reset regex lastIndex
-        numberedListPattern.lastIndex = 0;
-        
-        // Add the ordered list with items
-        if (listItems.length > 0) {
-          let listHtml = '<ol>' + listItems.join('') + '</ol>';
-          // Find where to place the list in the original text
-          let firstListItemIndex = text.indexOf(listMatch[0]);
-          text = text.substring(0, firstListItemIndex) + listHtml + tempText;
-        }
-      }
-      
-      // Handle unordered lists (* or - items)
-      let unorderedMatch = text.match(unorderedListPattern);
-      if (unorderedMatch) {
-        let tempText = text;
-        let listItems = [];
-        let match;
-        
-        while ((match = unorderedListPattern.exec(text)) !== null) {
-          listItems.push('<li>' + match[1].trim() + '</li>');
-          tempText = tempText.replace(match[0], '');
-        }
-        
-        // Reset regex lastIndex
-        unorderedListPattern.lastIndex = 0;
-        
-        if (listItems.length > 0) {
-          let listHtml = '<ul>' + listItems.join('') + '</ul>';
-          let firstListItemIndex = text.indexOf(unorderedMatch[0]);
-          text = text.substring(0, firstListItemIndex) + listHtml + tempText;
-        }
-      }
-      
-      // Replace ** or __ for bold
-      text = text.replace(boldPattern1, '<strong>$1</strong>');
-      text = text.replace(boldPattern2, '<strong>$1</strong>');
-      
-      // Replace * or _ for italics  
-      text = text.replace(italicPattern1, '<em>$1</em>');
-      text = text.replace(italicPattern2, '<em>$1</em>');
-      
-      // Replace code blocks
-      text = text.replace(codePattern, '<code>$1</code>');
-      
-      // Replace new lines with <br>
-      text = text.replace(newlineReplacePattern, '<br>');
-      
-      // Fix any excessive <br> tags
-      text = text.replace(brPattern, '<br><br>');
-
-      // Apply HTML sanitization to prevent XSS attacks
-      // Restore slashes: markdownToHtml escapes every / as &#x2F; for XSS safety,
-      // but a bare / is harmless while < and > stay escaped — without this, all URLs render broken.
-      text = text.replace(/&#x2F;/g, '/');
-      return sanitizeHtml(text);
+      return sanitizeHtml(__renderMarkdown(text));
     }
     
     // Keep track of conversation history
@@ -697,7 +520,7 @@ export function generateWidgetHTML(url: URL): string {
     window.azzarChatSetLang = function(lang) {
       var l = (lang || '').toLowerCase().indexOf('id') === 0 ? 'id' : 'en';
       var header = document.querySelector('.chat-header');
-      if (header) header.textContent = l === 'id' ? 'Tanya Mema' : 'Ask Mema';
+      if (header) header.textContent = l === 'id' ? 'Tanya Mema (asisten AI)' : 'Ask Mema (AI assistant)';
       var input = document.getElementById('input-field');
       if (input) input.placeholder = l === 'id' ? 'Tulis pesan...' : 'Type your message...';
       document.title = l === 'id' ? 'Chat dengan Mema' : 'Chat with Mema';
